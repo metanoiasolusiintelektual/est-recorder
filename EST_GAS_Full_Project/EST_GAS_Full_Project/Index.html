@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    :root{--navy:#14243b;--blue:#2457a7;--muted:#64748b;--bg:#f4f7fb;--line:#e2e8f0}
+    *{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:var(--bg);color:#172033}
+    .wrap{max-width:1100px;margin:auto;padding:24px}.hero{background:linear-gradient(120deg,#10233f,#2457a7);color:white;padding:28px;border-radius:18px}
+    .card{background:white;border:1px solid var(--line);border-radius:16px;padding:20px;margin:16px 0;box-shadow:0 4px 18px #14243b0a}
+    input,textarea,button,select{font:inherit}input,textarea{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;margin:6px 0 12px}
+    button{border:0;background:var(--blue);color:white;padding:11px 16px;border-radius:9px;cursor:pointer;font-weight:600;margin:4px}
+    button.secondary{background:#e8eef8;color:#18345c}button.danger{background:#b42318}
+    .muted{color:var(--muted)}.hidden{display:none}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+    .pill{display:inline-block;background:#eaf1ff;color:#2457a7;border-radius:99px;padding:5px 10px;font-size:12px}
+    .question{font-size:22px;font-weight:700;line-height:1.4}.answer{line-height:1.7;white-space:pre-wrap}
+    video{width:100%;max-height:360px;background:#0b1220;border-radius:12px}.score{font-size:42px;font-weight:800;color:#2457a7}
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+    @media(max-width:600px){.wrap{padding:12px}.hero{padding:20px}.question{font-size:19px}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero"><div class="pill">ENGLISH SPEAKING TEST</div><h1>EST Learning Platform</h1><p>Practice with purpose. Speak with confidence.</p></div>
+  <section id="login" class="card">
+    <h2>Login Peserta</h2><label>Username</label><input id="username" autocomplete="username">
+    <label>Password</label><input id="password" type="password" autocomplete="current-password">
+    <button onclick="doLogin()">Login</button><p id="loginMsg" class="muted"></p>
+  </section>
+  <section id="app" class="hidden">
+    <div class="row" style="justify-content:space-between"><div><h2 id="welcome"></h2><span class="muted" id="role"></span></div><button class="secondary" onclick="doLogout()">Logout</button></div>
+    <div class="nav">
+      <button onclick="showPage('dashboard')">Dashboard</button>
+      <button onclick="showPage('practice')">EST Practice</button>
+      <button onclick="showPage('simulation')">EST Simulation Test</button>
+      <button id="adminNav" class="secondary hidden" onclick="showPage('admin')">Admin</button>
+    </div>
+    <div id="dashboard" class="page card"></div>
+    <div id="practice" class="page card hidden"></div>
+    <div id="simulation" class="page card hidden"></div>
+    <div id="admin" class="page card hidden"></div>
+  </section>
+</div>
+<script>
+let TOKEN='',USER=null,PRACTICE=null,SIM=null,RECORDER=null,STREAM=null,RECORDED_BLOB=null;
+const $=id=>document.getElementById(id);
+function call(fn,...args){return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(e=>reject(new Error(e.message||e)))[fn](...args));}
+async function doLogin(){ $('loginMsg').textContent='Memeriksa akun...';try{const r=await call('login',$('username').value,$('password').value);TOKEN=r.token;USER=r.user;$('login').classList.add('hidden');$('app').classList.remove('hidden');$('welcome').textContent='Welcome, '+USER.displayName;$('role').textContent=USER.role==='ADMIN'?'Administrator':'Participant';if(USER.role==='ADMIN')$('adminNav').classList.remove('hidden');await loadDashboard();}catch(e){$('loginMsg').textContent=e.message;}}
+async function doLogout(){try{await call('logout',TOKEN)}catch(e){}TOKEN='';USER=null;$('app').classList.add('hidden');$('login').classList.remove('hidden');}
+function showPage(id){document.querySelectorAll('.page').forEach(x=>x.classList.add('hidden'));$(id).classList.remove('hidden');if(id==='practice')loadPractice();if(id==='simulation')renderSimulationIntro();if(id==='admin')renderAdmin();}
+async function loadDashboard(){const d=await call('getDashboard',TOKEN);$('dashboard').innerHTML=`<h2>Dashboard</h2><div class="grid"><div class="card"><div class="muted">Practice completed</div><div class="score">${d.practiceCompleted}</div></div><div class="card"><div class="muted">Simulation history</div><div class="score">${d.simulations.length}</div></div></div><h3>Riwayat simulasi</h3>${d.simulations.map(s=>`<p>${new Date(s.startedAt).toLocaleString()} — <b>${s.result||s.status}</b> ${s.totalScore||''}</p>`).join('')||'<p class="muted">Belum ada simulasi.</p>'}`;}
+async function loadPractice(){PRACTICE=await call('getPracticeData',TOKEN);const cats=PRACTICE.categories;$('practice').innerHTML=`<h2>EST Practice</h2><p class="muted">Pilih kategori untuk mempelajari pertanyaan, contoh jawaban, dan shadowing.</p><div class="grid">${cats.map(c=>`<button class="secondary" onclick="showCategory('${c.categoryId}')">${c.name}${c.priority==='HIGH'?' ★':''}</button>`).join('')}</div><div id="practiceContent"></div>`;}
+function showCategory(cid){const cat=PRACTICE.categories.find(c=>c.categoryId===cid);const qs=PRACTICE.questions.filter(q=>q.categoryId===cid);$('practiceContent').innerHTML=`<h3>${cat.name}</h3>${qs.map(q=>`<div class="card"><div class="question">${q.question}</div><p class="muted">Model answer</p><p class="answer">${q.modelAnswer}</p><p><b>Pronunciation / shadowing chunks</b></p><p class="muted">${q.pronunciationGuide||'Read in meaningful chunks.'}</p><p><b>Analysis:</b> ${q.answerAnalysis}</p><button onclick="speak(${JSON.stringify(q.modelAnswer).replace(/</g,'\\u003c')})">Listen / Shadow</button><button class="secondary" onclick="markLearned('${q.questionId}')">Mark as learned</button></div>`).join('')}`;}
+function speak(text){if(!('speechSynthesis'in window)){alert('Text-to-speech tidak tersedia di browser ini.');return;}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=.85;speechSynthesis.speak(u);}
+async function markLearned(id){await call('savePracticeProgress',TOKEN,id,'COMPLETED');alert('Progres tersimpan.');}
+function renderSimulationIntro(){$('simulation').innerHTML=`<h2>EST Simulation Test</h2><p>Jawab pertanyaan wawancara menggunakan rekaman video dan suara. Pastikan kamera dan mikrofon berfungsi.</p><p class="muted">Batas upload MVP: 4 MB per video. Gunakan klip singkat. AI menilai transkrip yang Anda masukkan; pronunciation tidak dinilai otomatis pada versi ini.</p><button onclick="beginSimulation()">Start Simulation</button><div id="simContent"></div>`;}
+async function beginSimulation(){try{SIM=await call('startSimulation',TOKEN);SIM.index=0;renderQuestion();}catch(e){alert(e.message);}}
+function renderQuestion(){const q=SIM.questions[SIM.index];if(!q){$('simContent').innerHTML='<h3>Semua pertanyaan selesai</h3><button onclick="finishSimulation()">Submit simulation</button>';return;}
+$('simContent').innerHTML=`<div class="card"><span class="pill">Question ${SIM.index+1} / ${SIM.questions.length}</span><p class="question">${q.question}</p><label>Persiapan jawaban (detik)</label><input id="prep" type="number" value="20" min="0" max="120"><div class="row"><button onclick="cameraOn()">Camera preview</button><button class="secondary" onclick="startRecord()">Start recording</button><button class="danger" onclick="stopRecord()">Stop recording</button></div><video id="preview" autoplay muted playsinline></video><video id="playback" controls class="hidden"></video><p id="recordStatus" class="muted">Kamera belum aktif.</p><p><b>Transcript (required for AI assessment)</b></p><textarea id="transcript" rows="5" placeholder="Ketik atau tempel transkrip jawaban bahasa Inggris Anda di sini."></textarea><div class="row"><button onclick="uploadAndAssess()">Save video & assess answer</button><button class="secondary" onclick="nextQuestion()">Skip / Next</button></div><div id="assessmentResult"></div></div>`;}
+async function cameraOn(){try{STREAM=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:true});$('preview').srcObject=STREAM;$('recordStatus').textContent='Kamera dan mikrofon aktif.';}catch(e){alert('Tidak dapat mengakses kamera/mikrofon: '+e.message);}}
+function startRecord(){if(!STREAM){alert('Aktifkan kamera terlebih dahulu.');return;}let opts={};if(MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus'))opts.mimeType='video/webm;codecs=vp8,opus';RECORDED_BLOB=null;const chunks=[];RECORDER=new MediaRecorder(STREAM,{...opts,videoBitsPerSecond:180000,audioBitsPerSecond:32000});RECORDER.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};RECORDER.onstop=()=>{RECORDED_BLOB=new Blob(chunks,{type:RECORDER.mimeType||'video/webm'});$('playback').src=URL.createObjectURL(RECORDED_BLOB);$('playback').classList.remove('hidden');$('recordStatus').textContent='Rekaman selesai: '+(RECORDED_BLOB.size/1024).toFixed(0)+' KB';};RECORDER.start();$('recordStatus').textContent='Recording...';}
+function stopRecord(){if(RECORDER&&RECORDER.state!=='inactive')RECORDER.stop();if(STREAM){STREAM.getTracks().forEach(t=>t.stop());STREAM=null;}}
+async function uploadAndAssess(){try{const q=SIM.questions[SIM.index];const transcript=$('transcript').value.trim();if(!transcript)throw new Error('Masukkan transkrip jawaban agar AI dapat menilai substansi.');if(!RECORDED_BLOB)throw new Error('Buat rekaman video terlebih dahulu.');if(RECORDED_BLOB.size>4*1024*1024)throw new Error('Video lebih dari 4 MB. Rekam lebih singkat atau turunkan kualitas.');$('recordStatus').textContent='Mengunggah video...';const data=await blobToBase64(RECORDED_BLOB);const saved=await call('saveRecording',TOKEN,{simulationId:SIM.simulationId,questionId:q.questionId,mimeType:RECORDED_BLOB.type,dataBase64:data,transcript});$('recordStatus').textContent='Video tersimpan. Menilai jawaban dengan AI...';const a=await call('assessAnswer',TOKEN,{simulationId:SIM.simulationId,questionId:q.questionId,transcript});$('assessmentResult').innerHTML=`<div class="card"><h3>Assessment</h3><div class="score">${a.totalScore}/100</div><p>Language: ${a.languageScore}/50 • Logic: ${a.logicScore}/50</p><p>${a.feedback}</p><p><b>Strengths:</b> ${a.strengths}</p><p><b>Improvements:</b> ${a.improvements}</p><p class="muted">${a.note}</p></div>`;}catch(e){alert(e.message);}}
+function blobToBase64(blob){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(blob);});}
+function nextQuestion(){if(STREAM){STREAM.getTracks().forEach(t=>t.stop());STREAM=null;}SIM.index++;renderQuestion();}
+async function finishSimulation(){try{const r=await call('completeSimulation',TOKEN,SIM.simulationId);$('simContent').innerHTML=`<div class="card"><h2>${r.result}</h2><div class="score">${r.totalScore}/100</div><p>Language ${r.languageScore}/50 • Logic ${r.logicScore}/50</p></div>`;await loadDashboard();}catch(e){alert(e.message);}}
+function renderAdmin(){if(USER.role!=='ADMIN')return;$('admin').innerHTML=`<h2>Administrator</h2><p>Buat akun peserta.</p><label>Username</label><input id="newUser"><label>Nama peserta</label><input id="newName"><label>Password (minimal 10 karakter)</label><input id="newPass" type="password"><button onclick="createParticipant()">Create participant</button><p id="adminMsg" class="muted"></p>`;}
+async function createParticipant(){try{const r=await call('adminCreateParticipant',TOKEN,$('newUser').value,$('newPass').value,$('newName').value);$('adminMsg').textContent='Akun berhasil dibuat: '+r.username;}catch(e){$('adminMsg').textContent=e.message;}}
+</script>
+</body>
+</html>
